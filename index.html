@@ -44,6 +44,9 @@
       cursor: pointer;
     }
     button:hover { background: #1d4ed8; }
+    button:disabled { opacity: .6; cursor: default; }
+    #message { margin: 12px 0 0; font-size: 14px; color: #b91c1c; }
+    #message:empty { display: none; }
     table { width: 100%; border-collapse: collapse; font-size: 14px; }
     th, td { padding: 10px; border-bottom: 1px solid #e1e4e8; text-align: left; }
     th { background: #f0f2f5; }
@@ -55,19 +58,19 @@
     <h1>비품 신청</h1>
 
     <section>
-      <form>
+      <form id="request-form">
         <label>이름
-          <input type="text" name="name" placeholder="홍길동">
+          <input type="text" name="name" placeholder="홍길동" maxlength="100" required>
         </label>
         <label>품목
-          <input type="text" name="item" placeholder="A4 용지">
+          <input type="text" name="item" placeholder="A4 용지" maxlength="100" required>
         </label>
         <label>수량
-          <input type="number" name="quantity" min="1" step="1" placeholder="1">
+          <input type="number" name="quantity" min="1" max="10000" step="1" placeholder="1" required>
         </label>
-        <!-- 서버 연결 전이라 type="button"으로 두어 제출되지 않게 함 -->
-        <button type="button">신청</button>
+        <button type="submit">신청</button>
       </form>
+      <p id="message" role="alert"></p>
     </section>
 
     <section>
@@ -80,13 +83,86 @@
             <th scope="col">수량</th>
           </tr>
         </thead>
-        <tbody>
+        <tbody id="request-list">
           <tr>
-            <td class="empty" colspan="3">아직 신청 내역이 없습니다.</td>
+            <td class="empty" colspan="3">불러오는 중입니다.</td>
           </tr>
         </tbody>
       </table>
     </section>
   </main>
+  <script>
+    const API_URL = "https://supply-api.kseo95.workers.dev/requests";
+    const form = document.getElementById("request-form");
+    const list = document.getElementById("request-list");
+    const message = document.getElementById("message");
+    const button = form.querySelector("button");
+
+    // 입력값이 HTML 로 해석되지 않도록 textContent 로만 넣는다.
+    function addRow(values, className) {
+      const tr = list.insertRow();
+      for (const value of values) {
+        const td = tr.insertCell();
+        td.textContent = value;
+        if (className) {
+          td.className = className;
+          td.colSpan = 3;
+        }
+      }
+    }
+
+    function showNotice(text) {
+      list.replaceChildren();
+      addRow([text], "empty");
+    }
+
+    async function callApi(options) {
+      const response = await fetch(API_URL, options);
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error);
+      return data;
+    }
+
+    async function loadRequests() {
+      try {
+        const rows = await callApi();
+        if (rows.length === 0) return showNotice("아직 신청 내역이 없습니다.");
+        list.replaceChildren();
+        for (const row of rows) addRow([row.name, row.item, row.qty]);
+      } catch (err) {
+        console.error(err);
+        showNotice("신청 목록을 불러오지 못했습니다.");
+      }
+    }
+
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      message.textContent = "";
+      button.disabled = true;
+      try {
+        await callApi({
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            name: form.elements.name.value,
+            item: form.elements.item.value,
+            qty: Number(form.elements.quantity.value),
+          }),
+        });
+        form.reset();
+        await loadRequests();
+      } catch (err) {
+        console.error(err);
+        // TypeError 는 네트워크나 CORS 문제, 그 밖에는 API 가 보낸 안내문이다.
+        message.textContent = err instanceof TypeError || err instanceof SyntaxError
+          ? "서버에 연결하지 못했습니다. 목록을 확인한 뒤 다시 시도해 주세요."
+          : err.message;
+      } finally {
+        button.disabled = false;
+      }
+    });
+
+    loadRequests();
+  </script>
 </body>
 </html>
